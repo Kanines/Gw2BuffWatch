@@ -1,0 +1,135 @@
+# =============================================================================
+# GW2BuffWatch - .gitignore (deny-by-default at the repository root)
+#
+# 1. Everything in the repo root is IGNORED unless explicitly allowed in
+#    section 2. New top-level folders (research/, temp/, local/, build/, ...)
+#    therefore stay private automatically.
+# 2. Inside allowed folders, the deny rules in sections 3+ still block
+#    binaries, game files, reverse-engineering artifacts, logs, secrets and
+#    machine-specific files.
+#
+# Before every commit:
+#   git status --short                 # review what would be committed
+#   git check-ignore -v <path>         # explain why a path is (not) ignored
+#   git status --ignored --short       # list what is being kept out
+# =============================================================================
+
+# ---- 1. Deny everything at the repository root ------------------------------
+/*
+
+# ---- 2. Allow only the project's own top-level entries ----------------------
+!/.gitignore
+!/.gitattributes
+!/.editorconfig
+!/.clang-format
+!/README.md
+!/LICENSE
+!/CMakeLists.txt
+!/CMakePresets.json
+!/cmake/
+!/docs/
+!/scripts/
+!/src/
+!/third_party/
+
+# ---- 3. Private working folders (also blocked if they appear deeper) --------
+# research/  : game binary copies, Ghidra projects, decompiled output, sessions
+# temp/      : read-only reference projects (inspirations)
+# local/     : machine-specific notes and settings (paths, installs)
+research/
+temp/
+local/
+
+# ---- 4. Game files and anything copied out of the game ----------------------
+Gw2*.exe
+*.dat
+GFXSettings*.xml
+ReShade*
+
+# ---- 5. Reverse-engineering artifacts ----------------------------------------
+# Ghidra projects / locks
+*.gpr
+*.rep/
+*.lock
+*.lock~
+# IDA
+*.i64
+*.idb
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+# Binary Ninja, x64dbg, Cheat Engine, ReClass
+*.bndb
+*.dd32
+*.dd64
+*.CT
+*.CETRAINER
+*.rcnet
+*.reclass
+# Memory / crash dumps
+*.dmp
+*.mdmp
+*.hdmp
+
+# ---- 6. Build output and binaries --------------------------------------------
+build/
+out/
+cmake-build-*/
+_deps/
+.vs/
+*.exe
+*.dll
+*.dll.update
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.obj
+*.o
+*.ipch
+*.iobj
+*.ipdb
+*.res
+*.aps
+*.tlog
+*.lastbuildstate
+
+# ---- 7. Machine-specific files (often contain absolute paths) ---------------
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+.vscode/
+.idea/
+*.code-workspace
+*.user
+*.suo
+*.sln.docstates
+
+# ---- 8. Logs, temporary and backup files ------------------------------------
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.swp
+*~
+
+# ---- 9. Secrets and signing material ----------------------------------------
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.snk
+secrets.*
+
+# ---- 10. OS clutter ----------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
