@@ -1,0 +1,21 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "local-debug",
+      "displayName": "Local Debug (knows GW2_DIR, for the deploy target)",
+      "inherits": "x64-debug",
+      "cacheVariables": { "GW2_DIR": "<GW2_DIR>" }
+    },
+    {
+      "name": "local-release",
+      "displayName": "Local Release (knows GW2_DIR, for the deploy target)",
+      "inherits": "x64-release",
+      "cacheVariables": { "GW2_DIR": "<GW2_DIR>" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "local-debug", "configurePreset": "local-debug" },
+    { "name": "local-release", "configurePreset": "local-release" }
+  ]
+}
