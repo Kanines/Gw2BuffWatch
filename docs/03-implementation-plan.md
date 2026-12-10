@@ -144,21 +144,61 @@ built at the same time. Sizes are relative (S/M/L). **Who does what:** 🤖 = Cl
 
   *Done 2026-12-07; the commit is yours.*
   🔖 Commit 1 (you): `Add project docs and git setup`
-- [ ] 0.3 🤖 **Folder layout and CMake skeleton:**
+- [x] ✅ 0.3 🤖 **Folder layout and CMake skeleton:**
   - the folders from [§4](#4-architecture): `src/shared`, `src/addon`, `src/reader`, `src/lab`, `src/sigtest`;
   - a top-level `CMakeLists.txt` with one target per module (only the addon is built for now);
   - `CMakePresets.json` (`x64-debug`, `x64-release`, Ninja + MSVC, static runtime `/MT`), plus a documented, ignored `CMakeUserPresets.json` for local values;
   - `FetchContent` with pinned versions: **ImGui `v1.80`**, nlohmann/json, Zydis, doctest;
   - vendored `third_party/nexus/Nexus.h` and `third_party/mumble/Mumble.h`, each with its MIT licence file.
-- [ ] 0.4 🤖 **Nexus facts** (mostly checked 2026-12-07; the official headers are the reference):
+
+  *Done 2026-12-07:*
+  - every dependency is pinned by **URL + SHA-256** and fetched only when a module needs it;
+  - Zydis's `zycore` submodule is pinned separately;
+  - `scripts/build.ps1` finds VS via `vswhere` and prefers the IDE install;
+  - Debug and Release build with no warnings, giving an x64 DLL that depends only on `KERNEL32.dll` (static CRT);
+  - Zydis and doctest checked in a throwaway project.
+- [x] ✅ 0.4 🤖 **Nexus facts** (checked against the official headers and the Nexus source):
   - `NEXUS_API_VERSION` = **6** (`Nexus.h` from `RaidcoreGG/RCGG-lib-nexus-api`);
   - Nexus bundles **stock ImGui 1.80** with a default `imconfig.h`, so ours must be the same;
-  - MumbleLink layout from Raidcore's MIT `Mumble.h` (`RaidcoreGG/gw2-mumble-cpp`), the same data Nexus shares via `DL_MUMBLE_LINK`;
-  - still to check: how `<name>.dll.update` hot-swapping behaves in practice.
-- [ ] 0.5 🤖 **Minimal `gw2buffwatch.dll`:** it exports `GetAddonDef`, sets up the ImGui context and allocators from Nexus, and shows a small window with MumbleLink data (map ID, map type, `buildId`, profession, in-combat flag).
-- [ ] 0.6 🤖 **Deploy step:** a CMake target that copies the build into `<GW2_DIR>\addons\`. **`<GW2_DIR>` comes from `CMakeUserPresets.json` or a `GW2_DIR` environment variable, never from a tracked file.** It uses `.dll.update` when the DLL is in use.
+  - MumbleLink layout from Raidcore's MIT `Mumble.h` (`RaidcoreGG/RCGG-lib-mumble-api`, formerly `gw2-mumble-cpp`), the same data Nexus shares via `DL_MUMBLE_LINK`. Our copy is the exact commit Nexus's releases build with;
+  - **loading and hot reload**, read from the loader source of the released Nexus (v2026.11.8.830, your install; unchanged in v2026.12.7.1220):
+    - Nexus watches `<GW2_DIR>\addons\` (top level only) and rescans 100 ms after the last change;
+    - when a loaded addon's DLL changes on disk (different MD5), Nexus reloads it: our `Unload`, `FreeLibrary`, `LoadLibrary`, our `Load`;
+    - **hot reload needs an `Unload` function and no `AF_DisableHotloading` flag**, otherwise the addon stays locked until the game restarts. (`AF_IsVolatile` is unrelated: it disables the addon after a game update.);
+    - Windows refuses to overwrite or delete a loaded DLL but allows renaming it (tested on this machine). Nexus relies on that: a `<name>.dll.update` file next to the addon is swapped in (`.dll` → `.dll.old`, `.dll.update` → `.dll`) and the addon reloads;
+    - **however**, the rewritten loader on Nexus's `main` branch (not released yet) no longer looks for `.dll.update` files: it only reacts to the `.dll` itself changing. So the deploy step (0.6) doesn't use `.dll.update`. It renames the loaded DLL away and puts the new one in its place, which both loaders treat as "file changed, reload";
+    - a new addon is **not** loaded automatically the first time: you enable it once in Nexus's addon list. After that Nexus remembers it (`IsLoaded` in its addon config) and loads and reloads it by itself;
+  - **rules for our `AddonDefinition_t` and `Unload`** (used in 0.5):
+    - `Signature` must be non-zero and unique. Nexus's convention for addons not listed on Raidcore is a random **negative** number;
+    - `Provider = UP_None` during development, so Nexus doesn't check for updates;
+    - `Unload` must undo everything: stop our threads, deregister callbacks, and never hold an extra reference to our own module. Otherwise `FreeLibrary` doesn't unmap it, and the next `LoadLibrary` of the same path can return the old code. (Nexus also removes leftover registrations by address range and logs a warning when it has to.)
+
+  *Done 2026-12-08:* Nexus's log, `<GW2_DIR>\addons\Nexus\Nexus.log`, records every load and unload; that's the first place to look in 0.7.
+- [x] ✅ 0.5 🤖 **Minimal `gw2buffwatch.dll`:** it exports `GetAddonDef`, sets up the ImGui context and allocators from Nexus, and shows a small window with MumbleLink data (map ID, map type, `buildId`, profession, in-combat flag). It follows the rules found in 0.4 (`Unload` defined, negative random `Signature`, no updater).
+
+  *Done 2026-12-10:*
+  - files: `src/addon/main.cpp` (definition, `Load` / `Unload`), `nexus/Host.*` (the only code that talks to Nexus: API pointer, ImGui setup, DataLink access, logging), `ui/DebugWindow.*` (the window, plus a checkbox in Nexus's options to reopen it), `Version.h` (version from CMake's `project()`);
+  - the window shows MumbleLink (UI tick with an "updating" check, build ID, map ID and type, competitive, in combat, mount, UI flags), Nexus's parsed identity (character, profession, specialization, race, UI size) and Nexus's own data (in gameplay, screen size). Escape closes it;
+  - `Signature` = `0xEB36B19F` (random, top bit set). **Never change it**: Nexus stores the addon's settings under it;
+  - Debug and Release build without warnings. The Release DLL exports only `GetAddonDef` and imports only `KERNEL32.dll`;
+  - smoke-tested outside the game with a throwaway fake Nexus host: definition fields, `Load` registers 2 render callbacks + close-on-Escape, the window renders and shows the fake values, Escape hides it, `Unload` removes every registration, `FreeLibrary` really unmaps the DLL, and a second load (a simulated hot reload) works the same.
+- [x] ✅ 0.6 🤖 **Deploy step:** a CMake target that installs the build into `<GW2_DIR>\addons\`. **`<GW2_DIR>` comes from `CMakeUserPresets.json` or a `GW2_DIR` environment variable, never from a tracked file.** It is safe while the game runs (0.4):
+  1. copy the new DLL next to the target as `gw2buffwatch.dll.tmp` (Nexus ignores that extension);
+  2. if `gw2buffwatch.dll` exists, rename it into `addons\Nexus\Temp\` with a unique `.dll.old` name (allowed even while it is loaded);
+  3. rename the `.tmp` file to `gw2buffwatch.dll`. Nexus sees the change and reloads the addon;
+  4. delete `.dll.old` files left by earlier deploys, skipping any that are still loaded.
+
+  *Done 2026-12-10:*
+  - `cmake/Deploy.cmake` adds a `deploy` target (one `deploy_<target>` per addon DLL; the lab DLL can join later). It is **never part of a normal build**; run it with `.\scripts\build.ps1 -Preset local-debug -Deploy` or `cmake --build --preset <preset> --target deploy`;
+  - `cmake/DeployAddon.cmake` does the copy and renames above. It refuses to write anything unless the folder contains `Gw2-64.exe` and an existing `addons\`. An unset or placeholder `GW2_DIR` gives a clear message. It skips the copy when the installed DLL is already this build;
+  - tested only against a fake game folder (path with spaces) in a scratch directory, **not your game folder**: normal builds install nothing; every error case gives its message; first install; up-to-date no-op; replacing the DLL while another process has it loaded; old copies kept while loaded and removed afterwards; `GW2_DIR` given as a cache value with a trailing backslash; `build.ps1 -Deploy`.
+
   🔖 Commit 2 (you), after review of 0.3–0.6: `Add CMake skeleton and Nexus addon stub`
-- [ ] 0.7 🧑 Load the addon in game through Nexus and confirm the window shows sensible values.
+- [ ] 0.7 🧑 Load the addon in game through Nexus:
+  1. create your `CMakeUserPresets.json` from the example, with your real `GW2_DIR`;
+  2. with the game closed or running, run `.\scripts\build.ps1 -Preset local-debug -Deploy`;
+  3. enable the addon once in Nexus's addon list, then check that the window shows sensible values;
+  4. rebuild + deploy while the game runs, and check that the addon reloads (`Nexus.log` shows the unload and load).
 
 **Done when:** the addon loads, the window shows correct MumbleLink values, rebuild + hot reload works without restarting the game, and `git status` shows only intended files.
 
@@ -575,3 +615,7 @@ Kept out on purpose, to keep the project simple and easy to maintain. Can be rev
 | 2026-12-07 | — | RE learning guide (`docs/02`); Pie UI analysed; VS C++ workload installed; static recon of `Gw2-64.exe` (unpacked, assertion strings found); this plan written. |
 | 2026-12-07 | 0.1 ✅ | Prerequisites verified: Nexus 2026.11.8.830 (has run in game), Temurin JDK 25.0.5.1, Ghidra 12.2 (requires Java 25, so the plan was corrected from JDK 21; headless launcher tested). **Next: 0.2–0.7 (git, layout, CMake, Nexus skeleton); Phase 1.1–1.2 can start in parallel.** |
 | 2026-12-07 | 0.2 ✅ | Git skeleton: deny-by-default `.gitignore`, `.gitattributes`, `README.md`, ignored `local/environment.md`; absolute paths in the docs replaced by placeholders; working agreement recorded (Claude proposes commits, you review and commit). Phase 0 steps renumbered (0.3 = layout + CMake, 0.4 = Nexus facts, 0.5 = addon stub, 0.6 = deploy, 0.7 = in-game test). Nexus facts gathered: API v6, ImGui 1.80 with a default `imconfig.h`, MIT `Mumble.h`. `research/` already holds an archived exe copy and a Ghidra project from earlier today (ignored by git). **Next: your commit 1, then 0.3.** |
+| 2026-12-07 | 0.3 ✅ | Commit 1 pushed by you. Layout + CMake skeleton: `CMakeLists.txt` (module options; unimplemented modules fail clearly), `CMakePresets.json`, `cmake/Dependencies.cmake` (ImGui 1.80, json 3.12.0, Zydis 4.1.1 + zycore, doctest 2.5.3, all SHA-256 pinned), `cmake/BwTargetDefaults.cmake`, an example user presets file, vendored `Nexus.h` / `Mumble.h` + licences, module READMEs, a placeholder `src/addon/main.cpp` (compile-time version checks), `scripts/build.ps1`. Both presets build without warnings. **Next: 0.4–0.6, then commit 2.** |
+| 2026-12-08 | 0.4 ✅ | Nexus loading and hot reload checked in the source of the released loader (v2026.11.8.830 = your install, unchanged in v2026.12.7.1220): file change → MD5 compare → `Unload` / `FreeLibrary` / `LoadLibrary` / `Load`; `Unload` required for hot reload; first load is manual, later loads are remembered. `.dll.update` drop-in works today but is gone from the unreleased loader on `main`, so 0.6 now uses rename-away + replace, which both loaders handle. "A loaded DLL can be renamed, not overwritten or deleted" tested locally. 0.5–0.7 updated with these rules. **Next: 0.5.** |
+| 2026-12-10 | 0.5 ✅ | Minimal addon: `GetAddonDef`, `Load` / `Unload`, ImGui wired to Nexus, MumbleLink / identity / Nexus debug window, options checkbox, Escape to close. Clean Debug + Release builds; fake-host smoke test passes (load, render, Escape, unload, unmap, reload). Our `Mumble.h` confirmed byte-identical to the one Nexus's releases build with (that repo was renamed `RCGG-lib-mumble-api`). **Next: 0.6 (deploy), then commit 2, then 0.7 in game.** |
+| 2026-12-10 | 0.6 ✅ | `deploy` target (`cmake/Deploy.cmake`, `cmake/DeployAddon.cmake`) and `build.ps1 -Deploy`. Copies to `.tmp`, renames the loaded DLL into `addons\Nexus\Temp\`, renames the new one into place; sanity checks (`Gw2-64.exe`, `addons\`) before writing anything. Tested only against a fake game folder; your game folder was not touched (no `CMakeUserPresets.json` created, no `GW2_DIR` set). **Next: your commit 2, then 0.7 in game.** |

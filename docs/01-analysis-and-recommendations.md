@@ -312,12 +312,12 @@ Tools: **Cheat Engine** (finding values), **ReClass.NET** (laying out structs, e
 
 | Host | Notes |
 |---|---|
-| **Nexus (Raidcore)** ✅ | The current standard; Reffect and Pie UI both use it. It gives you the D3D11 swap chain, a shared **ImGui context**, render callbacks (`Render`, `OptionsRender`, …), a **MumbleLink pointer** (DataLink), texture loading from file, URL or resource, keybinds, quick-access icons, an event bus (including forwarded arcdps events and cross-addon events like Pie UI's), **MinHook**, logging, the addon directory path, GitHub self-update and hot reload ("volatile" addons, which help a lot during development). |
+| **Nexus (Raidcore)** ✅ | The current standard; Reffect and Pie UI both use it. It gives you the D3D11 swap chain, a shared **ImGui context**, render callbacks (`Render`, `OptionsRender`, …), a **MumbleLink pointer** (DataLink), texture loading from file, URL or resource, keybinds, quick-access icons, an event bus (including forwarded arcdps events and cross-addon events like Pie UI's), **MinHook**, logging, the addon directory path, GitHub self-update and hot reload (Nexus reloads an addon when its DLL changes on disk, which helps a lot during development). |
 | arcdps plugin | Ties you to arcdps. Its combat API is disabled in PvP. |
 | GW2 Addon Loader (gw2al) | Obsolete; this is what GW2Clarity uses. |
 | Your own D3D11 hook / DLL proxy | A lot of extra work for no gain. |
 
-The addon contract (`GetAddonDef` → `AddonDefinition_t` with a signature, API version, `Load`/`Unload`; `Load` receives `AddonAPI_t*`) comes from the Raidcore docs. **Check these against the current `Nexus.h`** when we start; the docs site didn't load during this analysis. Two things to check:
+The addon contract (`GetAddonDef` → `AddonDefinition_t` with a signature, API version, `Load`/`Unload`; `Load` receives `AddonAPI_t*`) comes from the Raidcore docs. Two things had to be checked against the current `Nexus.h` (done in plan step 0.4: **ImGui 1.80**, **API version 6**; see `docs/03` for the loading and hot-reload rules):
 - the **exact ImGui version** Nexus is built with. Your ImGui sources must match, and you call `ImGui::SetCurrentContext` and `SetAllocatorFunctions` with the pointers Nexus gives you. Pie UI's notices hint at a 2021-era 1.8x release, and its INTEGRATION.md confirms *"all Nexus addons use Nexus's ImGui"*;
 - the current `NEXUS_API_VERSION`.
 
