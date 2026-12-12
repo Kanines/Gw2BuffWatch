@@ -194,11 +194,13 @@ built at the same time. Sizes are relative (S/M/L). **Who does what:** 🤖 = Cl
   - tested only against a fake game folder (path with spaces) in a scratch directory, **not your game folder**: normal builds install nothing; every error case gives its message; first install; up-to-date no-op; replacing the DLL while another process has it loaded; old copies kept while loaded and removed afterwards; `GW2_DIR` given as a cache value with a trailing backslash; `build.ps1 -Deploy`.
 
   🔖 Commit 2 (you), after review of 0.3–0.6: `Add CMake skeleton and Nexus addon stub`
-- [ ] 0.7 🧑 Load the addon in game through Nexus:
+- [x] ✅ 0.7 🧑 Load the addon in game through Nexus:
   1. create your `CMakeUserPresets.json` from the example, with your real `GW2_DIR`;
   2. with the game closed or running, run `.\scripts\build.ps1 -Preset local-debug -Deploy`;
   3. enable the addon once in Nexus's addon list, then check that the window shows sensible values;
   4. rebuild + deploy while the game runs, and check that the addon reloads (`Nexus.log` shows the unload and load).
+
+  *Done 2026-12-12 (you, in game): it works. The addon loads, the window shows correct values, and deploying the Release build while the game ran hot-reloaded the addon without problems. `CMakeUserPresets.json` was created by Claude from `local/environment.md` (git-ignored).*
 
 **Done when:** the addon loads, the window shows correct MumbleLink values, rebuild + hot reload works without restarting the game, and `git status` shows only intended files.
 
@@ -222,15 +224,41 @@ It also contains assertion texts such as `!m_buffs.Find(buffId)`, `!buffData->is
 `skillBuff->GetStackingType()`, `ShouldShowBuff()` and
 `Tried to remove a buff that isn't (or wasn't) applied: ID %u`.
 
-- [ ] 1.1 🤖 Archive the build:
+- [x] ✅ 1.1 🤖 Archive the build:
   - copy `Gw2-64.exe` to `research\builds\2026-11-24\`;
   - record its SHA-256, file version and PE timestamp in `research\builds\index.md`;
   - from now on, keep one folder per game build.
-- [ ] 1.2 🤖 Ghidra headless: import and auto-analyse the archived copy into `research\ghidra\`. Raise Ghidra's max memory if needed; the first analysis can take an hour or more.
-- [ ] 1.3 🤖 Write Ghidra scripts (Java, in `src/reader/ghidra/`):
+
+  *Done 2026-12-12:*
+  - the game updated on 2026-12-11, so there are now **two builds**: **210914** (linked 2026-11-24, the copy from 2026-12-07) and **211604** (linked 2026-12-10, installed now). Both are archived and listed in `research\builds\index.md`;
+  - folders are named `<build ID>_<link date>`; the old `2026-11-24\` folder was renamed to `210914_2026-11-24\`;
+  - `src/reader/tools/archive-build.ps1` does all of it and is safe to re-run: it reads the game folder the same way the deploy step does, skips builds already archived, verifies the copy, and only reads the game folder;
+  - **the build ID can be read offline from the exe**: the game has a tiny function, `mov eax, <build ID>; ret`, found by its code shape (one plausible match in both builds, under 0.1 s). For 211604 it agrees with the build Nexus got from ArenaNet; 210914 is read the same way, 690 builds earlier, which fits the 16 days between them;
+  - the file version resource is always 1.0.0.1, so it can't identify a build. The PE timestamp is a real link date, and the PDB "age" (126 → 129) is another fingerprint.
+- [x] ✅ 1.2 🤖 Ghidra headless: import and auto-analyse the archived copy into `research\ghidra\`. Raise Ghidra's max memory if needed; the first analysis can take an hour or more.
+
+  *Done 2026-12-12, on the current build 211604:*
+  - the program is `/211604/Gw2-64.exe` in the Ghidra project `research\ghidra\Gw2.gpr` (one folder per build, for Version Tracking later). Analysis took **574 s**; the project is 580 MB;
+  - `src/reader/ghidra/analyze-build.ps1` runs it and is reusable on patch day: newest archived build by default, Ghidra folder from `-GhidraDir` or `GHIDRA_INSTALL_DIR`, a 16 GB heap set through `GHIDRA_HEADLESS_MAXMEM` (no change to the Ghidra install), earlier logs kept under timestamped names, and a stale lock from a killed run removed only when no Ghidra process is running;
+  - **the success check reads the log**, because Ghidra exits with 0 even when it aborts. The 2026-12-07 run "succeeded" that way but had in fact run out of memory and saved nothing;
+  - **"Create Address Tables" is switched off** by the pre-script `src/reader/ghidra/scripts/BwPreAnalysis.java`. That analyzer ran out of memory with both 2 GB and 16 GB. Switch tables still come from the decompiler's switch analysis, and vtables with RTTI from the RTTI analyzer; a specific table can be analysed on demand if 1.4 needs one;
+  - no PDB exists for the game (expected), and only harmless warnings appear (22, mostly the decompiler failing on a few functions).
+- [x] ✅ 1.3 🤖 Write Ghidra scripts (Java, in `src/reader/ghidra/`):
   - `ListStringXrefs`: for a list of anchor strings, list every referencing function with its address;
   - `DecompileFunctions`: decompile chosen functions (plus 1–2 levels of callers and callees) into text files under `research\decomp\`;
   - `MakeSignature`: generate a unique byte pattern for an instruction, wildcarding relative operands (`docs/02` §6.6).
+
+  *Done 2026-12-12* (usage table in `src/reader/README.md`):
+  - the three scripts are in `src/reader/ghidra/scripts/`. **`run-script.ps1`** runs one on an analysed build, **read-only** and without re-analysis, in about 10 s. `BwGhidra.psm1` holds the plumbing it shares with `analyze-build.ps1`;
+  - **`ListStringXrefs`** searches memory directly (ASCII and UTF-16), so it also finds strings Ghidra didn't define. It collects references to every byte of each string, because the first test showed the walked-back start can include a stray byte before the real string. Output is `.xrefs.md` plus `.xrefs.tsv`;
+  - **`DecompileFunctions`** writes, per function, the C code plus the **disassembly with instruction bytes** (the evidence 1.5 needs), adds callers/callees up to the chosen depth, and doesn't expand functions with more than 40 callers or callees;
+  - **`MakeSignature`** grows a pattern instruction by instruction until it is unique in executable memory, in two variants: **strict** (RIP-relative offsets, call/jump distances and absolute addresses wildcarded) and **loose** (struct and stack offsets wildcarded too, with their positions listed for extraction). Operand byte positions come from Ghidra's Sleigh operand masks, so opcode, ModRM and SIB bytes stay literal;
+  - checked by compiling against the Ghidra jars, then smoke-tested on build 211604:
+    - "not found" works for a missing string;
+    - an assertion path string gave 4 references from one function;
+    - the build ID function from 1.1 decompiles to `return 0x33a94;` (211604) with its 40 callers;
+    - `MakeSignature` reproduced the 1.1 hand-made pattern exactly, and wildcarded correctly for call rel32, RIP-relative `lea`, short `jnz`, a stack slot behind a SIB byte, and a struct offset followed by an immediate (only the offset byte);
+  - suggested output folders for 1.4: `research\anchors\` (inputs), `research\xrefs\<build>\`, `research\decomp\<build>\<topic>\`, `research\sigs\<build>\`.
 - [ ] 1.4 🤖 Run them on the anchors above. Read the decompiled code and reconstruct:
   - **buff entry**: effect ID, stack count (or one entry per stack), apply time, duration / end time, source, `isActive`, stacking type, the "shown in UI" flag (`ShouldShowBuff`);
   - **buff container** (`m_buffs`, `buffArray`): type (array / hash map), count field, iteration;
@@ -291,7 +319,7 @@ golems (check this in game), which makes tests controllable.
 - [ ] 3.3 🧑 **Edge cases:** map change, character select and back, death / downed, mounting, switching target quickly, target dying.
 - [ ] 3.4 🤖 Adjust the hypothesis and recipes from the exports. Repeat 3.1–3.3 only for whatever was wrong.
 
-**Done when:** the Lab's recipe panel shows player and target buffs **matching the native UI** in every scenario above, and `buffs.md` is marked "confirmed on build 2026-11-24".
+**Done when:** the Lab's recipe panel shows player and target buffs **matching the native UI** in every scenario above, and `buffs.md` is marked "confirmed on build `<build ID>`" (the build ID from `research\builds\index.md`).
 
 ---
 
@@ -373,10 +401,10 @@ golems (check this in game), which makes tests controllable.
 
 - [ ] 7.1 🤖 `src/reader/notes/patch-day.md` runbook:
   1. Nexus or the addon notices a new build ID.
-  2. Copy the new `Gw2-64.exe` to `research\builds\<date>\`.
+  2. Archive the new build: `src/reader/tools/archive-build.ps1` (copies `Gw2-64.exe` to `research\builds\<build ID>_<link date>\` and updates the index).
   3. Run `bw_sigtest` on it.
   4. If everything is green: done; the runtime resolve already works.
-  5. If a target fails: Ghidra headless on the new build, Version Tracking from the previous annotated build (or re-run the anchor scripts), regenerate the signature, then `bw_sigtest --all`.
+  5. If a target fails: Ghidra headless on the new build (`src/reader/ghidra/analyze-build.ps1`), Version Tracking from the previous annotated build (or re-run the anchor scripts), regenerate the signature, then `bw_sigtest --all`.
   6. Update the embedded recipes, or ship only an updated `recipes.json` override.
   7. Quick check in the Lab.
 - [ ] 7.2 🤖 At least two **fallback signatures** for every target. **Runtime calibration** for the buff-entry fields (`docs/02` §6.8), as a last fallback when a struct layout changes.
@@ -561,7 +589,7 @@ renderer.draw(items)          (ImGui draw lists, no per-frame allocations)
 | Reverse engineering | Static-first (Ghidra headless, done by Claude); in-game confirmation read-only (Lab, done by you) |
 | Competitive modes | You consider use there fine (visible data only). A global switch exists anyway. |
 | Scope v1 | Own buffs + current target's buffs, configurable icons with timer edge / stacks / pulse |
-| Game | `<GW2_DIR>\Gw2-64.exe`, build PE timestamp 2026-11-24. Unpacked. About 2,365 assertion source paths. Game classes mostly without RTTI. |
+| Game | `<GW2_DIR>\Gw2-64.exe`: build 210914 (PE timestamp 2026-11-24) when this was written; 211604 (2026-12-10) since 2026-12-11; see `research\builds\index.md`. Unpacked. About 2,365 assertion source paths. Game classes mostly without RTTI. |
 | Anchors for Phase 1 | `CombatBuff.cpp`, `AsBuff.cpp`, `AsOtherBuffsTip.cpp`, `AgentSelection\*`, `AvBase.cpp`, `EfCliMsg.cpp`. Assertion texts: `m_buffs.Find(buffId)`, `buffData->isActive`, `buffArray`, `GetStackingType()`, `ShouldShowBuff()` |
 | Core boon IDs | Aegis 743, Alacrity 30328, Fury 725, Might 740, Protection 717, Quickness 1187, Regeneration 718, Resistance 26980, Resolution 873, Stability 1122, Swiftness 719, Vigor 726 |
 | Reference projects | `temp/inspirations/` (Reffect, GW2Clarity, Pie UI): **read-only, never modify** |
@@ -619,3 +647,7 @@ Kept out on purpose, to keep the project simple and easy to maintain. Can be rev
 | 2026-12-08 | 0.4 ✅ | Nexus loading and hot reload checked in the source of the released loader (v2026.11.8.830 = your install, unchanged in v2026.12.7.1220): file change → MD5 compare → `Unload` / `FreeLibrary` / `LoadLibrary` / `Load`; `Unload` required for hot reload; first load is manual, later loads are remembered. `.dll.update` drop-in works today but is gone from the unreleased loader on `main`, so 0.6 now uses rename-away + replace, which both loaders handle. "A loaded DLL can be renamed, not overwritten or deleted" tested locally. 0.5–0.7 updated with these rules. **Next: 0.5.** |
 | 2026-12-10 | 0.5 ✅ | Minimal addon: `GetAddonDef`, `Load` / `Unload`, ImGui wired to Nexus, MumbleLink / identity / Nexus debug window, options checkbox, Escape to close. Clean Debug + Release builds; fake-host smoke test passes (load, render, Escape, unload, unmap, reload). Our `Mumble.h` confirmed byte-identical to the one Nexus's releases build with (that repo was renamed `RCGG-lib-mumble-api`). **Next: 0.6 (deploy), then commit 2, then 0.7 in game.** |
 | 2026-12-10 | 0.6 ✅ | `deploy` target (`cmake/Deploy.cmake`, `cmake/DeployAddon.cmake`) and `build.ps1 -Deploy`. Copies to `.tmp`, renames the loaded DLL into `addons\Nexus\Temp\`, renames the new one into place; sanity checks (`Gw2-64.exe`, `addons\`) before writing anything. Tested only against a fake game folder; your game folder was not touched (no `CMakeUserPresets.json` created, no `GW2_DIR` set). **Next: your commit 2, then 0.7 in game.** |
+| 2026-12-12 | 0.7 ✅ | Commit 2 done by you (as two commits: code, then docs). In-game test passed: the addon loads through Nexus, the MumbleLink window shows correct values, and a Release deploy while the game was running hot-reloaded it. **Phase 0 complete. Next: 1.1.** |
+| 2026-12-12 | 1.1 ✅ | The game patched on 2026-12-11, so two builds are archived: 210914 (2026-11-24) and 211604 (2026-12-10, current), with `research\builds\index.md`. New `src/reader/tools/archive-build.ps1` (re-runnable, read-only on the game folder) reads the build ID offline from a tiny function in the exe; for 211604 it matches Nexus. The Ghidra project from 2026-12-07 analysed the old build 210914. **Next: 1.2, on the current build 211604.** |
+| 2026-12-12 | 1.2 ✅ | Build 211604 imported and analysed into `research\ghidra\Gw2.gpr` (`/211604/Gw2-64.exe`, 574 s). The 2026-12-07 run had in fact run out of memory (2 GB heap) and saved nothing; Ghidra's exit code hid that. 16 GB alone wasn't enough either: the "Create Address Tables" analyzer is switched off by the pre-script `BwPreAnalysis.java`. New `src/reader/ghidra/analyze-build.ps1` judges success from the log, rotates logs, and cleans stale locks. **Next: 1.3 (Ghidra scripts), then your commit.** |
+| 2026-12-12 | 1.3 ✅ | Ghidra scripts `ListStringXrefs`, `DecompileFunctions`, `MakeSignature` (Java) plus `run-script.ps1` (read-only, about 10 s a run) and the shared `BwGhidra.psm1`; `analyze-build.ps1` now uses it. Compiled against the Ghidra jars and smoke-tested on build 211604 (string refs, decompile + callers, signatures matching the 1.1 hand-made pattern and the wildcard rules of `docs/02` §3.2). Fixed along the way: an off-by-one string start, and an empty-log crash in the runners. **Next: your commit (1.1–1.3), then 1.4.** |
