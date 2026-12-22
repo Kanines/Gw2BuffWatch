@@ -259,14 +259,29 @@ It also contains assertion texts such as `!m_buffs.Find(buffId)`, `!buffData->is
     - the build ID function from 1.1 decompiles to `return 0x33a94;` (211604) with its 40 callers;
     - `MakeSignature` reproduced the 1.1 hand-made pattern exactly, and wildcarded correctly for call rel32, RIP-relative `lea`, short `jnz`, a stack slot behind a SIB byte, and a struct offset followed by an immediate (only the offset byte);
   - suggested output folders for 1.4: `research\anchors\` (inputs), `research\xrefs\<build>\`, `research\decomp\<build>\<topic>\`, `research\sigs\<build>\`.
-- [ ] 1.4 🤖 Run them on the anchors above. Read the decompiled code and reconstruct:
+- [x] ✅ 1.4 🤖 Run them on the anchors above. Read the decompiled code and reconstruct:
   - **buff entry**: effect ID, stack count (or one entry per stack), apply time, duration / end time, source, `isActive`, stacking type, the "shown in UI" flag (`ShouldShowBuff`);
   - **buff container** (`m_buffs`, `buffArray`): type (array / hash map), count field, iteration;
   - **owner**: which object holds the buff bar (combatant / character), and how the **`AsBuff` widget** gets the buff list for **the player** and **the target**. That's the path the game itself uses, so it's the most stable one to copy;
   - **root**: global or thread-local storage of the game thread (`docs/02` §4.6);
   - **target**: the `AgentSelection` code → current target agent → its character / buff bar, and its attitude (hostile, friendly, neutral);
   - **clock**: which time value durations are measured against, and its unit.
-- [ ] 1.5 🤖 Write `src/reader/notes/buffs.md`. For every hop it gives the pointer path, struct field offsets, **the instruction bytes that prove each offset**, and candidate signatures (at least 2 per target, from different functions).
+
+  *Done 2026-12-22, on build 211934 (the game patched on 2026-12-17). Static analysis only; Phase 3 confirms it in game.* Offsets and evidence are in `research\decomp\211934\findings.md` (git-ignored), the input for 1.5. In short:
+  - **owner and container**: every character holds a pointer to a buff manager, which is a hash map with **one buff object per stack**. The effect bar rebuilds itself by walking exactly this map, for you and for the target;
+  - **buff entry**: effect ID, skill definition, instance ID, source, duration, start time and active flag are all plain fields;
+  - **root**: a **single fixed object in the exe** (the target-selection context) leads to both your character and the locked target, so thread-local storage is only a backup route;
+  - **clock**: `timeGetTime()`, in ms. Boons whose stacks queue up show the first stack's time left plus the queued durations; all others show the longest stack;
+  - **attitude** is cached per agent ID, so it can be read without calling game code;
+  - **the raw map also contains effects the game never shows.** The reader must apply the game's own visibility rule (icon, hidden flag, category), to stay within "visible data only";
+  - **checked on all three archived builds**: the core offsets are identical, but the attitude cache moved between 210914 and 211604. The pattern still found it, which is why offsets are extracted and not hard-coded;
+  - `DecompileFunctions` now creates functions Ghidra missed because they're only reachable through method tables (read-only, the project isn't changed).
+- [x] ✅ 1.5 🤖 Write `src/reader/notes/buffs.md`. For every hop it gives the pointer path, struct field offsets, **the instruction bytes that prove each offset**, and candidate signatures (at least 2 per target, from different functions).
+
+  *Done 2026-12-22, on build 211934:* [`src/reader/notes/buffs.md`](../src/reader/notes/buffs.md) has the path, 35 evidence rows (instruction and bytes), the rules the reader must copy (time, visibility) and **36 signatures**.
+  - **The document itself was tested, not just written:** a script parsed it, compared every evidence byte with the exe, and ran every signature on all three archived builds. Each signature matches exactly once in each build, and signatures that read the same value agree. A deliberately damaged copy was rejected. Step 2.2 (`bw_sigtest`) should take over this check;
+  - every value the reader needs has two independent signatures, except the **hidden-effect bit**, which the exe tests in only one place. If that signature fails, the reader must report "unavailable" and show nothing;
+  - the root address and the attitude cache moved between builds, and the signatures followed both.
 - [ ] 1.6 🤝 Review the hypothesis together and decide what Phase 3 must confirm.
 
 **Done when:** `buffs.md` describes root → player buffs and root → target buffs completely, with evidence and candidate signatures.
@@ -589,7 +604,7 @@ renderer.draw(items)          (ImGui draw lists, no per-frame allocations)
 | Reverse engineering | Static-first (Ghidra headless, done by Claude); in-game confirmation read-only (Lab, done by you) |
 | Competitive modes | You consider use there fine (visible data only). A global switch exists anyway. |
 | Scope v1 | Own buffs + current target's buffs, configurable icons with timer edge / stacks / pulse |
-| Game | `<GW2_DIR>\Gw2-64.exe`: build 210914 (PE timestamp 2026-11-24) when this was written; 211604 (2026-12-10) since 2026-12-11; see `research\builds\index.md`. Unpacked. About 2,365 assertion source paths. Game classes mostly without RTTI. |
+| Game | `<GW2_DIR>\Gw2-64.exe`: build 210914 (PE timestamp 2026-11-24) when this was written; 211604 (2026-12-10) from 2026-12-11; 211934 (2026-12-17) now; see `research\builds\index.md`. Unpacked. About 2,365 assertion source paths. Game classes mostly without RTTI. |
 | Anchors for Phase 1 | `CombatBuff.cpp`, `AsBuff.cpp`, `AsOtherBuffsTip.cpp`, `AgentSelection\*`, `AvBase.cpp`, `EfCliMsg.cpp`. Assertion texts: `m_buffs.Find(buffId)`, `buffData->isActive`, `buffArray`, `GetStackingType()`, `ShouldShowBuff()` |
 | Core boon IDs | Aegis 743, Alacrity 30328, Fury 725, Might 740, Protection 717, Quickness 1187, Regeneration 718, Resistance 26980, Resolution 873, Stability 1122, Swiftness 719, Vigor 726 |
 | Reference projects | `temp/inspirations/` (Reffect, GW2Clarity, Pie UI): **read-only, never modify** |
@@ -651,3 +666,5 @@ Kept out on purpose, to keep the project simple and easy to maintain. Can be rev
 | 2026-12-12 | 1.1 ✅ | The game patched on 2026-12-11, so two builds are archived: 210914 (2026-11-24) and 211604 (2026-12-10, current), with `research\builds\index.md`. New `src/reader/tools/archive-build.ps1` (re-runnable, read-only on the game folder) reads the build ID offline from a tiny function in the exe; for 211604 it matches Nexus. The Ghidra project from 2026-12-07 analysed the old build 210914. **Next: 1.2, on the current build 211604.** |
 | 2026-12-12 | 1.2 ✅ | Build 211604 imported and analysed into `research\ghidra\Gw2.gpr` (`/211604/Gw2-64.exe`, 574 s). The 2026-12-07 run had in fact run out of memory (2 GB heap) and saved nothing; Ghidra's exit code hid that. 16 GB alone wasn't enough either: the "Create Address Tables" analyzer is switched off by the pre-script `BwPreAnalysis.java`. New `src/reader/ghidra/analyze-build.ps1` judges success from the log, rotates logs, and cleans stale locks. **Next: 1.3 (Ghidra scripts), then your commit.** |
 | 2026-12-12 | 1.3 ✅ | Ghidra scripts `ListStringXrefs`, `DecompileFunctions`, `MakeSignature` (Java) plus `run-script.ps1` (read-only, about 10 s a run) and the shared `BwGhidra.psm1`; `analyze-build.ps1` now uses it. Compiled against the Ghidra jars and smoke-tested on build 211604 (string refs, decompile + callers, signatures matching the 1.1 hand-made pattern and the wildcard rules of `docs/02` §3.2). Fixed along the way: an off-by-one string start, and an empty-log crash in the runners. **Next: your commit (1.1–1.3), then 1.4.** |
+| 2026-12-22 | 1.4 ✅ | Commits for 1.1–1.3 done by you. New game build 211934 archived and analysed (8 min). Traced from the decompiled code: one fixed root object → your character and the locked target → buff manager → one object per stack, plus the clock, stacking rules, attitude cache and the game's visibility rule. Core offsets identical in all three archived builds; the attitude cache moved once. Details and open questions: `research\decomp\211934\findings.md`. **Next: 1.5 (`buffs.md` with evidence and signatures).** |
+| 2026-12-22 | 1.5 ✅ | `src/reader/notes/buffs.md`: path, evidence bytes, time and visibility rules, 36 signatures, all unique in the three archived builds and checked by parsing the document. One single-source value (the hidden-effect bit) must fail closed. **Next: your commit (1.4 + 1.5), then 1.6 (review together).** |

@@ -168,6 +168,12 @@ public class DecompileFunctions extends GhidraScript {
             }
             Address address = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(value);
             Function f = getFunctionContaining(address);
+            if (f == null && currentProgram.getMemory().getExecuteSet().contains(address)) {
+                // Code reachable only through a method table: analysis runs without "Create Address Tables", so Ghidra
+                // may not have found it. Create it here; run-script.ps1 is read-only, so the project does not change.
+                disassemble(address);
+                f = createFunction(address, null);
+            }
             if (f != null) {
                 return f;
             }

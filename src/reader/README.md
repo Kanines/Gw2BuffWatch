@@ -4,6 +4,10 @@ The reader module (`gw2bw_reader.dll`), which implements `src/shared/bw_reader.h
 **Private:** it moves to the private repository when the project is split (plan Phase 8).
 Not built yet (`BW_BUILD_READER`, Phase 4).
 
+## Notes
+
+- [`notes/buffs.md`](notes/buffs.md): how the game stores buffs, with evidence and signatures (plan step 1.5).
+
 ## Tools
 
 Everything they write goes to `research\` (git-ignored).
@@ -29,7 +33,7 @@ Addresses may be absolute or RVAs (values below the image base). Outputs give RV
 | Script | Arguments | Output |
 | --- | --- | --- |
 | `ListStringXrefs` | `<anchors file> <output folder>` | For every string containing an anchor (ASCII or UTF-16): the functions referencing it, as `.xrefs.md` and `.xrefs.tsv` |
-| `DecompileFunctions` | `<functions file> <output folder> [depth=1] [max=300]` | One `.c` file per function (decompiled C + disassembly with bytes), seeds plus callers/callees up to `depth`, and `index.md` |
+| `DecompileFunctions` | `<functions file> <output folder> [depth=1] [max=300]` | One `.c` file per function (decompiled C + disassembly with bytes), seeds plus callers/callees up to `depth`, and `index.md`. Creates functions Ghidra missed (reachable only through method tables) |
 | `MakeSignature` | `<addresses file> <output .md> [max bytes=64]` | A unique byte pattern per instruction: **strict** (wildcards addresses and branch distances) and **loose** (also struct/stack offsets, with their positions for extraction) |
 | `BwPreAnalysis` | (used by `analyze-build.ps1`) | Switches off the "Create Address Tables" analyzer |
 
